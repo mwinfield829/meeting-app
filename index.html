@@ -149,6 +149,9 @@
   .rn-empty{font-family:"Archivo",sans-serif;font-size:11px;color:rgba(255,255,255,.36);padding:3px 10px 6px;cursor:pointer}
   .rn-empty:hover{color:rgba(255,255,255,.7)}
   .note-pop{position:fixed;z-index:80;width:360px;max-width:calc(100vw - 16px);max-height:calc(100vh - 24px);overflow:auto;background:#fff;border:1px solid var(--hair-strong);border-radius:12px;box-shadow:0 16px 40px rgba(22,24,29,.22);padding:14px 16px 12px;display:flex;flex-direction:column}
+  /* long notes: the lines scroll inside the popover while the name, toolbar and footer stay put (flex items otherwise shrink below their content and spill over the footer) */
+  .note-pop>*{flex:none}
+  .note-pop>.np-lines{flex:1 1 auto;overflow-y:auto;min-height:60px;margin:0 -8px;padding:0 8px}
   .np-top{display:flex;align-items:center;gap:4px}
   .np-name{font-family:"Newsreader",serif;font-size:19px;font-weight:600;color:var(--ink);border:0;outline:none;background:none;padding:0;flex:1;min-width:0}
   .np-icon{flex:none;border:0;background:none;color:var(--muted);cursor:pointer;line-height:1;padding:5px;border-radius:7px;display:flex;align-items:center;justify-content:center;width:30px;height:30px}
