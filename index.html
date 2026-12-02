@@ -1039,6 +1039,10 @@
   .ap-status.done{background:var(--accent-soft);border-color:var(--green-edge);color:var(--accent-ink)}
   .ap-notes{width:100%;min-height:104px;max-height:38vh;overflow:auto;border:1px solid var(--hair-strong);border-radius:9px;padding:10px 12px;font-family:"Newsreader",serif;font-size:14.5px;color:var(--ink);background:var(--paper);line-height:1.55;outline:none}
   .ap-notes:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft);background:#fff}
+  .ap-notes ul,.ap-notes ol{margin:3px 0;padding-left:24px}
+  .ap-notes li{margin:1px 0;padding-left:2px}
+  .ap-notes ul ul{list-style:circle}
+  .ap-notes ul ul ul{list-style:square}
   .ap-notes:empty:before{content:attr(data-ph);color:var(--faint);font-style:italic}
   .ap-hint{font-size:11px;color:var(--faint);margin-top:6px;line-height:1.5}
   .ap-shots{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}
@@ -1908,18 +1912,33 @@ function drawActionPanel(){
 
   const nl=document.createElement("div");nl.className="ap-lab";nl.textContent="Notes";body.append(nl);
   const nt=document.createElement("div");nt.className="ap-notes rich";nt.dataset.ph="Add notes — select text to bold or add a link…";
-  if(ro){nt.innerHTML=richForSnap(a.notes||"");nt.style.background="var(--paper)";}
+  if(ro){nt.innerHTML=richForSnap(a.notes||"",{blocks:true});nt.style.background="var(--paper)";}
   else{
     nt.contentEditable=true;
-    bindRich(nt,()=>a.notes||"",(html)=>{a.notes=html;refresh();});
+    bindRich(nt,()=>a.notes||"",(html)=>{a.notes=html;refresh();},{blocks:true});
     nt.addEventListener("paste",(e)=>{
       const cd=e.clipboardData;if(!cd)return;
       const imgs=[...(cd.files||[])].filter(f=>/^image\//.test(f.type||""));
       if(imgs.length){e.preventDefault();addShots(a,imgs,()=>{drawActionPanel();refresh();});}
     });
   }
+  if(!ro){
+    // list buttons: bulleted, numbered, outdent, indent
+    const tb=document.createElement("div");tb.className="np-tb";tb.style.margin="0 0 6px";
+    const ICO_OUT='<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 6H11M21 12h-8M21 18H11"/><path d="M7 9l-3 3 3 3"/></svg>';
+    const ICO_IN='<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 6H11M21 12h-8M21 18H11"/><path d="M4 9l3 3-3 3"/></svg>';
+    [[ICO_BUL,"Bulleted list (type - and a space)","insertUnorderedList"],[ICO_NUM,"Numbered list (type 1. and a space)","insertOrderedList"],[ICO_OUT,"Outdent (Shift+Tab)","outdent"],[ICO_IN,"Indent (Tab)","indent"]].forEach(([ic,t,cmd])=>{
+      const b=document.createElement("button");b.className="np-tbb";b.innerHTML=ic;b.title=t;
+      b.addEventListener("mousedown",e=>e.preventDefault());
+      b.onclick=()=>{if(!nt.contains(document.activeElement)&&document.activeElement!==nt){nt.focus();placeCaretEnd(nt);}
+        if(cmd==="indent"&&!richInList(nt))document.execCommand("insertUnorderedList");else document.execCommand(cmd);
+        nt.dispatchEvent(new Event("input"));};
+      tb.append(b);
+    });
+    body.append(tb);
+  }
   body.append(nt);
-  if(!ro){const hint=document.createElement("div");hint.className="ap-hint";hint.textContent="Select text for bold, italic and links. Paste a screenshot straight in, or attach one below.";body.append(hint);}
+  if(!ro){const hint=document.createElement("div");hint.className="ap-hint";hint.textContent="Type - or 1. and a space for a list; Tab and Shift+Tab indent. Select text for bold, italic and links. Paste a screenshot straight in, or attach one below.";body.append(hint);}
 
   const al=document.createElement("div");al.className="ap-lab";al.textContent="Screenshots";body.append(al);
   const shots=document.createElement("div");shots.className="ap-shots";
@@ -2134,7 +2153,9 @@ document.getElementById("addPark").onclick=()=>{S.park.push("");save();renderPar
 const RICH_TAGS={B:"b",STRONG:"b",I:"i",EM:"i",S:"s",STRIKE:"s",DEL:"s",U:"u",MARK:"mark",A:"a"};
 const RICH_DROP={SCRIPT:1,STYLE:1,NOSCRIPT:1,IFRAME:1,OBJECT:1,EMBED:1,HEAD:1,TITLE:1,TEMPLATE:1};
 function escAttr(s){return esc(s).replace(/"/g,"&quot;");}
-function sanitizeRich(html){
+// blocks:true also keeps line structure — lines (div/p/br) and bulleted / numbered lists — for long-form fields like action notes
+function sanitizeRich(html,opt){
+  const blocks=!!(opt&&opt.blocks);
   const tmp=document.createElement("div");tmp.innerHTML=html==null?"":String(html);
   function walk(node){
     let out="";
@@ -2142,6 +2163,13 @@ function sanitizeRich(html){
       if(ch.nodeType===3){out+=esc(ch.nodeValue);}
       else if(ch.nodeType===1){
         if(RICH_DROP[ch.tagName])return;
+        if(blocks){
+          const t=ch.tagName;
+          if(t==="BR"){out+="<br>";return;}
+          if(t==="UL"||t==="OL"){const inner=walk(ch);if(inner)out+="<"+t.toLowerCase()+">"+inner+"</"+t.toLowerCase()+">";return;}
+          if(t==="LI"){out+="<li>"+(walk(ch)||"<br>")+"</li>";return;}
+          if(t==="DIV"||t==="P"||/^H[1-6]$/.test(t)||t==="BLOCKQUOTE"){out+="<div>"+(walk(ch)||"<br>")+"</div>";return;}
+        }
         const tag=RICH_TAGS[ch.tagName];
         if(tag==="a"){
           let href=(ch.getAttribute("href")||"").trim();
@@ -2174,11 +2202,12 @@ function richToMd(html){
   });return out;}
   return walk(tmp);
 }
-function richForSnap(html){return sanitizeRich(html).replace(/<a href=/g,'<a target="_blank" rel="noopener" href=');}
-function bindRich(el,get,set){
+function richForSnap(html,opt){return sanitizeRich(html,opt).replace(/<a href=/g,'<a target="_blank" rel="noopener" href=');}
+function bindRich(el,get,set,opt){
   el.classList.add("rich");
-  el.innerHTML=sanitizeRich(get());
-  const store=()=>{set(sanitizeRich(el.innerHTML));save();};
+  if(opt&&opt.blocks){el.dataset.blocks="1";bindBlockKeys(el);}
+  el.innerHTML=sanitizeRich(get(),opt);
+  const store=()=>{set(sanitizeRich(el.innerHTML,opt));save();};
   el.addEventListener("input",store);
   el.addEventListener("blur",store);
   el.addEventListener("paste",onRichPaste);
@@ -2191,9 +2220,52 @@ function onRichPaste(e){
   const cd=e.clipboardData||window.clipboardData;if(!cd)return;
   const plain=(cd.getData("text/plain")||"").trim();const sel=window.getSelection();
   if(/^https?:\/\/\S+$/i.test(plain)&&sel&&!sel.isCollapsed){try{document.execCommand("createLink",false,plain);}catch(_){}e.currentTarget.dispatchEvent(new Event("input"));return;}
-  const html=cd.getData("text/html");
-  const ins=html?sanitizeRich(html):esc(cd.getData("text/plain")).replace(/\n/g," ");
+  const html=cd.getData("text/html");const blocks=e.currentTarget.dataset.blocks==="1";
+  const raw=cd.getData("text/plain")||"";
+  const ins=html?sanitizeRich(html,{blocks}):(blocks&&/\n/.test(raw.trim())?plainToBlocks(raw):esc(raw).replace(/\n/g," "));
   document.execCommand("insertHTML",false,ins);
+}
+// pasted plain text in a block field: one line per row, and "- ", "• ", "1." rows become (nested) lists
+function plainToBlocks(txt){
+  const rows=txt.replace(/\r/g,"").replace(/^\n+|\n+$/g,"").split("\n");let out="";const stack=[];
+  rows.forEach(r=>{
+    const m=/^([ \t]*)([-*•◦▪]|\d+[.)])\s+(.*)$/.exec(r);
+    if(!m){while(stack.length)out+="</"+stack.pop()+">";out+="<div>"+(esc(r.trim())||"<br>")+"</div>";return;}
+    const ind=m[1],lvl=Math.min(MAX_LVL,(ind.match(/\t/g)||[]).length+Math.floor(ind.replace(/\t/g,"").length/2)),tag=/\d/.test(m[2])?"ol":"ul";
+    while(stack.length>lvl+1)out+="</"+stack.pop()+">";
+    if(stack.length===lvl+1&&stack[lvl]!==tag)out+="</"+stack.pop()+">";
+    while(stack.length<lvl+1){out+="<"+tag+">";stack.push(tag);}
+    out+="<li>"+esc(m[3])+"</li>";
+  });
+  while(stack.length)out+="</"+stack.pop()+">";
+  return out;
+}
+// lists in a block field: "- " / "* " or "1. " at the start of a line starts one, Tab / Shift+Tab indent and outdent, Enter on an empty bullet ends the list
+function richBlockOf(el){const s=window.getSelection();if(!s.rangeCount)return null;let n=s.anchorNode;if(n&&n.nodeType!==1)n=n.parentNode;while(n&&n!==el&&!/^(DIV|LI|P)$/.test(n.tagName))n=n.parentNode;return n||el;}
+function richInList(el){const s=window.getSelection();if(!s.rangeCount)return false;let n=s.anchorNode;while(n&&n!==el){if(n.nodeType===1&&n.tagName==="LI")return true;n=n.parentNode;}return false;}
+function bindBlockKeys(el){
+  const changed=()=>el.dispatchEvent(new Event("input"));
+  el.addEventListener("keydown",e=>{
+    if(e.key!=="Tab"||e.metaKey||e.ctrlKey||e.altKey)return;
+    e.preventDefault();
+    if(richInList(el))document.execCommand(e.shiftKey?"outdent":"indent");
+    else if(!e.shiftKey)document.execCommand("insertUnorderedList");
+    changed();
+  });
+  el.addEventListener("input",e=>{
+    if(e.inputType!=="insertText"||e.data!==" "||richInList(el))return;
+    const s=window.getSelection();if(!s.rangeCount||!s.isCollapsed)return;
+    const blk=richBlockOf(el);const r=document.createRange();r.selectNodeContents(blk);r.setEnd(s.anchorNode,s.anchorOffset);
+    const m=/^([-*•]|1[.)])[\s\u00a0]$/.exec(r.toString());if(!m)return;
+    // after this event finishes: editing commands can't run inside another one's input event
+    setTimeout(()=>{
+      const s2=window.getSelection();
+      for(let i=0;i<m[0].length;i++)s2.modify("extend","backward","character");
+      document.execCommand("delete");
+      document.execCommand(/\d/.test(m[1])?"insertOrderedList":"insertUnorderedList");
+      changed();
+    },0);
+  });
 }
 /* toolbar */
 let tbEl=null,savedRange=null;
